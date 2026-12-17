@@ -8,12 +8,17 @@ import "shared.errors.proto";
 import "shared.file.proto";
 
 message GetFileUploadUrlRequest {
+  // Name of the file. May be a path like "scans/report.pdf", resolved against folder_path
   string file_name = 1;
   string content_type = 2;
   // epoch timestamp in milliseconds, the file is deleted afterwards. Unset keeps the file forever
   optional int64 expires_at = 3;
   int64 project_id = 4;
   string execution_identifier = 5;
+  // Folder to upload into, e.g. "/exports/2026". Missing folders are created. Empty is the project root
+  string folder_path = 6;
+  // Defaults to RENAME
+  shared.FileConflict.Strategy on_conflict = 7;
 }
 
 message GetFileUploadUrlResponse {
@@ -42,10 +47,146 @@ message GetFileDownloadUrlResponse {
   optional shared.ServiceError error = 4;
 }
 
+// Paths are absolute within the project ("/a/b.pdf"); a path without a leading "/" is resolved against the root as well.
+
+message FileStatRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof target {
+    // Database id of a storage object
+    int64 file_id = 3;
+    // Path of a file or folder
+    string path = 4;
+  }
+}
+
+message FileStatResponse {
+  // Unset when nothing exists at the target
+  oneof entry {
+    shared.FileMetadata file = 1;
+    shared.FolderMetadata folder = 2;
+  }
+  optional shared.ServiceError error = 3;
+}
+
+message FolderListRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  // Folder to list. Empty or "/" is the project root
+  string path = 3;
+  // Also list everything in the subfolders
+  bool recursive = 4;
+  // Glob on file names, e.g. "*.pdf". Empty matches every file. Folders are not filtered
+  string pattern = 5;
+  // Maximum number of files per page. 0 uses the default (100), at most 1000
+  int32 limit = 6;
+  // next_cursor of the previous page
+  optional string cursor = 7;
+}
+
+message FolderListResponse {
+  shared.FolderListing listing = 1;
+  optional shared.ServiceError error = 2;
+}
+
+message FolderCreateRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  // Folder to create, together with all missing parent folders. An existing folder is returned unchanged
+  string path = 3;
+}
+
+message FolderCreateResponse {
+  shared.FolderMetadata folder = 1;
+  optional shared.ServiceError error = 2;
+}
+
+message FileMoveRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof source {
+    int64 file_id = 3;
+    string path = 4;
+  }
+  // New path of the file. An existing folder or a trailing "/" moves the file into that folder keeping its name,
+  // anything else is the new full path (renames). Missing folders are created. The id of the file never changes
+  string destination_path = 5;
+  // Defaults to FAIL
+  shared.FileConflict.Strategy on_conflict = 6;
+}
+
+message FileMoveResponse {
+  shared.FileMetadata file = 1;
+  optional shared.ServiceError error = 2;
+}
+
+message FileDeleteRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof target {
+    int64 file_id = 3;
+    string path = 4;
+  }
+}
+
+message FileDeleteResponse {
+  // The deleted file
+  shared.FileMetadata file = 1;
+  optional shared.ServiceError error = 2;
+}
+
+message FolderMoveRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  string path = 3;
+  // Same rules as FileMoveRequest.destination_path. Fails when the name is taken or the target lies inside the folder
+  string destination_path = 4;
+}
+
+message FolderMoveResponse {
+  shared.FolderMetadata folder = 1;
+  optional shared.ServiceError error = 2;
+}
+
+message FolderDeleteRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  string path = 3;
+  // Delete the folder together with everything inside it. Without it only an empty folder is deleted
+  bool recursive = 4;
+}
+
+message FolderDeleteResponse {
+  int64 deleted_files = 1;
+  int64 deleted_folders = 2;
+  optional shared.ServiceError error = 3;
+}
+
 service FileService {
   // Called by Aquila
   rpc GetFileUploadUrl (GetFileUploadUrlRequest) returns (GetFileUploadUrlResponse) {}
 
   // Called by Aquila
   rpc GetFileDownloadUrl (GetFileDownloadUrlRequest) returns (GetFileDownloadUrlResponse) {}
+
+  // Called by Aquila
+  rpc Stat (FileStatRequest) returns (FileStatResponse) {}
+
+  // Called by Aquila
+  rpc ListFolder (FolderListRequest) returns (FolderListResponse) {}
+
+  // Called by Aquila
+  rpc CreateFolder (FolderCreateRequest) returns (FolderCreateResponse) {}
+
+  // Called by Aquila
+  rpc MoveFile (FileMoveRequest) returns (FileMoveResponse) {}
+
+  // Called by Aquila
+  rpc DeleteFile (FileDeleteRequest) returns (FileDeleteResponse) {}
+
+  // Called by Aquila
+  rpc MoveFolder (FolderMoveRequest) returns (FolderMoveResponse) {}
+
+  // Called by Aquila
+  rpc DeleteFolder (FolderDeleteRequest) returns (FolderDeleteResponse) {}
 }

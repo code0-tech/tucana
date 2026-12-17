@@ -7,14 +7,19 @@ package aquila;
 import "shared.errors.proto";
 import "shared.file.proto";
 
-// Sent by an action that wants to upload a file
+// Request from Taurus or an action to upload a file
 message FileUploadUrlRequest {
+  // Name of the file. May be a path like "scans/report.pdf", resolved against folder_path
   string file_name = 1;
   string content_type = 2;
   // epoch timestamp in milliseconds, the file is deleted afterwards. Unset keeps the file forever
   optional int64 expires_at = 3;
   int64 project_id = 4;
   string execution_identifier = 5;
+  // Folder to upload into, e.g. "/exports/2026". Missing folders are created. Empty is the project root
+  string folder_path = 6;
+  // Defaults to RENAME
+  shared.FileConflict.Strategy on_conflict = 7;
 }
 
 message FileUploadUrl {
@@ -34,7 +39,7 @@ message FileUploadUrlResponse {
   }
 }
 
-// Sent by an action that wants to download a file
+// Request from Taurus or an action to download a file
 message FileDownloadUrlRequest {
   // Database id of the storage object
   int64 id = 1;
@@ -57,9 +62,166 @@ message FileDownloadUrlResponse {
   }
 }
 
-// Served by Aquila to actions. File content never passes through gRPC, actions transfer it via the signed URLs
+// Paths are absolute within the project ("/a/b.pdf"); a path without a leading "/" is resolved against the root as well.
+
+message FileStatRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof target {
+    // Database id of a storage object
+    int64 file_id = 3;
+    // Path of a file or folder
+    string path = 4;
+  }
+}
+
+message FileStat {
+  // Unset when nothing exists at the target
+  oneof entry {
+    shared.FileMetadata file = 1;
+    shared.FolderMetadata folder = 2;
+  }
+}
+
+message FileStatResponse {
+  oneof data {
+    FileStat stat = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FolderListRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  // Folder to list. Empty or "/" is the project root
+  string path = 3;
+  // Also list everything in the subfolders
+  bool recursive = 4;
+  // Glob on file names, e.g. "*.pdf". Empty matches every file. Folders are not filtered
+  string pattern = 5;
+  // Maximum number of files per page. 0 uses the default (100), at most 1000
+  int32 limit = 6;
+  // next_cursor of the previous page
+  optional string cursor = 7;
+}
+
+message FolderListResponse {
+  oneof data {
+    shared.FolderListing listing = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FolderCreateRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  // Folder to create, together with all missing parent folders. An existing folder is returned unchanged
+  string path = 3;
+}
+
+message FolderCreateResponse {
+  oneof data {
+    shared.FolderMetadata folder = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FileMoveRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof source {
+    int64 file_id = 3;
+    string path = 4;
+  }
+  // New path of the file. An existing folder or a trailing "/" moves the file into that folder keeping its name,
+  // anything else is the new full path (renames). Missing folders are created. The id of the file never changes
+  string destination_path = 5;
+  // Defaults to FAIL
+  shared.FileConflict.Strategy on_conflict = 6;
+}
+
+message FileMoveResponse {
+  oneof data {
+    shared.FileMetadata file = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FileDeleteRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  oneof target {
+    int64 file_id = 3;
+    string path = 4;
+  }
+}
+
+message FileDeleteResponse {
+  oneof data {
+    // The deleted file
+    shared.FileMetadata file = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FolderMoveRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  string path = 3;
+  // Same rules as FileMoveRequest.destination_path. Fails when the name is taken or the target lies inside the folder
+  string destination_path = 4;
+}
+
+message FolderMoveResponse {
+  oneof data {
+    shared.FolderMetadata folder = 1;
+    shared.Error failure = 2;
+  }
+}
+
+message FolderDeleteRequest {
+  int64 project_id = 1;
+  string execution_identifier = 2;
+  string path = 3;
+  // Delete the folder together with everything inside it. Without it only an empty folder is deleted
+  bool recursive = 4;
+}
+
+message FolderDeleteResult {
+  int64 deleted_files = 1;
+  int64 deleted_folders = 2;
+}
+
+message FolderDeleteResponse {
+  oneof data {
+    FolderDeleteResult result = 1;
+    shared.Error failure = 2;
+  }
+}
+
+// Served by Aquila to Taurus and registered actions. The caller transfers bytes via signed URLs.
+// The existing service name is retained for compatibility with the action SDKs.
 service ActionFileService {
   rpc RequestUpload (FileUploadUrlRequest) returns (FileUploadUrlResponse) {}
 
   rpc RequestDownload (FileDownloadUrlRequest) returns (FileDownloadUrlResponse) {}
+
+  // Metadata of a file (by id or path) or a folder (by path)
+  rpc Stat (FileStatRequest) returns (FileStatResponse) {}
+
+  rpc ListFolder (FolderListRequest) returns (FolderListResponse) {}
+
+  // Like `mkdir -p`
+  rpc CreateFolder (FolderCreateRequest) returns (FolderCreateResponse) {}
+
+  // Moves and/or renames a file, like `mv`
+  rpc MoveFile (FileMoveRequest) returns (FileMoveResponse) {}
+
+  rpc DeleteFile (FileDeleteRequest) returns (FileDeleteResponse) {}
+
+  // Moves and/or renames a folder with everything inside it, like `mv`
+  rpc MoveFolder (FolderMoveRequest) returns (FolderMoveResponse) {}
+
+  // Like `rmdir`, or `rm -r` when recursive
+  rpc DeleteFolder (FolderDeleteRequest) returns (FolderDeleteResponse) {}
 }

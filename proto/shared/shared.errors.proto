@@ -9,6 +9,8 @@ import "shared.struct.proto";
 message ServiceError {
   string message = 1;
   repeated ServiceErrorDetails details = 2;
+  // Machine-readable error code of the service, e.g. "storage_name_taken". Empty when the service sets none
+  string code = 3;
 }
 
 message ServiceErrorDetails {

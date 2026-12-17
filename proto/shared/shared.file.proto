@@ -6,12 +6,51 @@ package shared;
 
 // Metadata of a file stored as a storage object in Sagittarius
 message FileMetadata {
-  // Database id of the storage object
+  // Database id of the storage object. Stays the same when the file is renamed or moved
   int64 id = 1;
+  // Name of the file within its folder
   string file_name = 2;
   string content_type = 3;
   int64 byte_size = 4;
   string checksum = 5;
   // epoch timestamp in milliseconds, unset when the file never expires
   optional int64 expires_at = 6;
+  // Absolute path of the file within its project, e.g. "/exports/2026/report.pdf"
+  string path = 7;
+}
+
+// A folder of a project's file tree. Folders are addressed by their path
+message FolderMetadata {
+  // Database id of the folder
+  int64 id = 1;
+  // Name of the folder within its parent folder
+  string name = 2;
+  // Absolute path of the folder within its project, e.g. "/exports/2026"
+  string path = 3;
+}
+
+// Contents of a folder
+message FolderListing {
+  // Files of the page, ordered by id
+  repeated FileMetadata files = 1;
+  // All folders of the listing (direct subfolders, or every folder below when listing recursively), ordered by path.
+  // Only part of the first page
+  repeated FolderMetadata folders = 2;
+  // Set when more files follow; pass it as cursor to fetch the next page
+  optional string next_cursor = 3;
+}
+
+// What happens when a file is written to a path where an entry of the same name already exists.
+// Only a namespace for the nested enum
+message FileConflict {
+  enum Strategy {
+    // Behaves like the documented default of the request
+    UNKNOWN = 0;
+    // Keep both, the new file gets a numbered name like "report (1).pdf"
+    RENAME = 1;
+    // Delete the existing file and take its name. References to the deleted file stop resolving
+    REPLACE = 2;
+    // Reject the request
+    FAIL = 3;
+  }
 }
