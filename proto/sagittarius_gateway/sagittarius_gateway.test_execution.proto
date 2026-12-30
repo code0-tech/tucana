@@ -6,6 +6,7 @@ package sagittarius_gateway;
 
 import "shared.struct.proto";
 import "shared.execution_result.proto";
+import "shared.flow.proto";
 
 message Logon {}
 
@@ -13,6 +14,8 @@ message TestExecutionRequest {
   int64 flow_id = 1;
   string execution_identifier = 2;
   shared.Value body = 3;
+  // The flow version to run. If absent, the runtime runs its stored version.
+  shared.ValidationFlow flow = 4;
 }
 
 // Aquila sends a logon request to Sagittarius that initiates a stream
